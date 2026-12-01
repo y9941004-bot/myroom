@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko"><head>
+<title>등기요금 경비장부</title>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* 한 열 장부: 상단 합계 바, 아래 입력 행 */
+:root{--bg:#f5f7fa;--card:#fff;--fg:#14213d;--mute:#6b7488;--line:#dde2ea;--accent:#c8102e;--font:"Noto Sans KR",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1524;--card:#18203a;--fg:#e8ecf4;--mute:#97a0b5;--line:#2a3352;--accent:#ff4d63;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1524;--card:#18203a;--fg:#e8ecf4;--mute:#97a0b5;--line:#2a3352;--accent:#ff4d63;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:860px;margin:0 auto;display:grid;gap:16px}
+h1{font-size:1.4rem;margin:0}
+.sum{position:sticky;top:env(safe-area-inset-top,0px);background:var(--fg);color:var(--bg);border-radius:10px;padding:16px 20px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between;z-index:2}
+.sum b{font-size:1.6rem;font-variant-numeric:tabular-nums}
+.sum span{font-size:.85rem;opacity:.8}
+.tbl{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:collapse;min-width:620px}
+th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-size:.75rem;color:var(--mute);letter-spacing:.05em;font-weight:500}
+input[type=text],input[type=number],input[type=date]{width:100%;box-sizing:border-box;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:6px;padding:6px 8px;font:inherit}
+input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+tr.on{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.del{border:1px solid var(--accent);background:none;color:var(--accent);cursor:pointer;font:inherit;font-size:.8rem;border-radius:6px;padding:4px 8px;white-space:nowrap}
+.bar{display:flex;flex-wrap:wrap;gap:8px}
+button.b{font:inherit;border:1px solid var(--fg);background:var(--card);color:var(--fg);border-radius:6px;padding:8px 14px;cursor:pointer}
+button.p{background:var(--accent);border-color:var(--accent);color:#fff}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.note{font-size:.8rem;color:var(--mute)}
+</style>
+</head><body>
+<div class="wrap">
+  <h1>우체국 등기요금 경비장부</h1>
+  <div class="sum"><div><span>선택 합계 (<em id="cnt">0</em>건)</span><br><b id="tot">0원</b></div><div><span>전체 합계</span><br><b id="all" style="font-size:1.1rem">0원</b></div></div>
+  <div class="bar">
+    <button class="b p" id="add">+ 행 추가</button>
+    <button class="b" id="selAll">전체 선택</button>
+    <button class="b" id="selNone">선택 해제</button>
+    <button class="b" id="delSel">선택 삭제</button>
+    <button class="b" id="copy">선택 항목 복사</button>
+    <button class="b p" id="live">📷 카메라로 스캔</button>
+    <label class="b" for="scan" style="border:1px solid var(--accent);color:var(--accent);border-radius:6px;padding:8px 14px;cursor:pointer">🖼 사진에서 읽기</label>
+    <input type="file" id="scan" accept="image/*" capture="environment" hidden>
+  </div>
+  <p class="note" id="scanMsg">영수증이나 등기 라벨의 바코드·QR을 정면에서 가까이 찍으면, 읽힌 등기번호(13자리)가 새 행에 들어갑니다.</p>
+  <div id="cam" hidden style="position:fixed;inset:0;background:#000;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px">
+  <video id="vid" playsinline muted style="width:100%;max-height:75vh;object-fit:cover"></video>
+  <p id="camMsg" style="color:#fff;margin:0">바코드를 화면 가운데에 맞춰 주세요</p>
+  <button class="b" id="camClose">닫기</button></div>
+  <div class="tbl"><table>
+    <thead><tr><th style="width:36px"></th><th style="width:130px">날짜</th><th>수신처</th><th style="width:170px">등기번호</th><th style="width:110px">금액(원)</th><th style="width:56px"></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <p class="note">입력 내용은 이 브라우저에 자동 저장됩니다. 처음 보이는 행은 예시이니 지우고 쓰세요.</p>
+</div>
+<script>
+const K='postage-ledger-v1';
+let data;
+try{data=JSON.parse(localStorage.getItem(K))}catch(e){}
+if(!Array.isArray(data))data=[
+ {c:true,d:'2026-12-01',to:'예시) 서울중앙지방법원',no:'1234567890123',amt:5530},
+ {c:true,d:'2026-12-01',to:'예시) (주)한빛상사',no:'1234567890124',amt:2830},
+ {c:false,d:'2026-11-28',to:'예시) 국세청',no:'',amt:3530}];
+const tb=document.getElementById('rows'),f=n=>n.toLocaleString('ko-KR')+'원';
+function save(){try{localStorage.setItem(K,JSON.stringify(data))}catch(e){}}
+function calc(){let t=0,a=0,c=0;data.forEach((r,i)=>{const v=+r.amt||0;a+=v;if(r.c){t+=v;c++}tb.children[i]?.classList.toggle('on',r.c)});
+ tot.textContent=f(t);all.textContent=f(a);cnt.textContent=c;save()}
+function render(){tb.innerHTML='';data.forEach((r,i)=>{const tr=document.createElement('tr');
+ tr.innerHTML=`<td><input type="checkbox" id="c${i}" ${r.c?'checked':''}></td><td><input type="date" id="d${i}" value="${r.d||''}"></td><td><input type="text" id="t${i}" placeholder="수신처"></td><td><input type="text" id="n${i}" placeholder="13자리" inputmode="numeric"></td><td><input type="number" id="a${i}" min="0" step="10" placeholder="0"></td><td><button class="del">삭제</button></td>`;
+ const q=s=>tr.querySelector(s);q('#t'+i).value=r.to||'';q('#n'+i).value=r.no||'';q('#a'+i).value=r.amt||'';
+ q('#c'+i).onchange=e=>{r.c=e.target.checked;calc()};q('#d'+i).oninput=e=>{r.d=e.target.value;save()};
+ q('#t'+i).oninput=e=>{r.to=e.target.value;save()};q('#n'+i).oninput=e=>{r.no=e.target.value;save()};
+ q('#a'+i).oninput=e=>{r.amt=e.target.value;calc()};q('.del').dataset.i=i;
+ tb.appendChild(tr)});calc()}
+add.onclick=()=>{data.push({c:true,d:new Date().toISOString().slice(0,10),to:'',no:'',amt:''});render();document.getElementById('t'+(data.length-1)).focus()};
+selAll.onclick=()=>{data.forEach(r=>r.c=true);render()};selNone.onclick=()=>{data.forEach(r=>r.c=false);render()};
+copy.onclick=async()=>{const s=data.filter(r=>r.c);const txt=['날짜\t수신처\t등기번호\t금액',...s.map(r=>[r.d,r.to,r.no,+r.amt||0].join('\t')),'\t\t합계\t'+s.reduce((a,r)=>a+(+r.amt||0),0)].join('\n');
+ try{await navigator.clipboard.writeText(txt);copy.textContent='복사됨 ✓'}catch(e){copy.textContent='복사 실패'}setTimeout(()=>copy.textContent='선택 항목 복사',1500)};
+render();
+tb.addEventListener('click',e=>{const b=e.target.closest('.del');if(!b)return;data.splice(+b.dataset.i,1);render()});
+document.getElementById('delSel').addEventListener('click',()=>{const n=data.filter(r=>r.c).length;if(!n){scanMsg.textContent='삭제할 항목을 먼저 체크하세요.';return}
+ data=data.filter(r=>!r.c);render();scanMsg.textContent=`${n}건 삭제했습니다.`});
+function loadZX(){return window.ZXing?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
+scan.onchange=async e=>{const file=e.target.files[0];if(!file)return;scanMsg.textContent='읽는 중…';
+ try{await loadZX();const url=URL.createObjectURL(file);const r=await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(url);URL.revokeObjectURL(url);
+  const txt=r.getText();const m=txt.match(/\d{13}/);
+  data.push({c:true,d:new Date().toISOString().slice(0,10),to:'',no:m?m[0]:txt,amt:''});render();
+  scanMsg.textContent=m?`등기번호 ${m[0]} 추가됨. 수신처와 금액을 입력하세요.`:`읽은 내용: ${txt} (13자리 번호가 없어 그대로 넣었습니다)`;
+  document.getElementById('t'+(data.length-1)).focus();
+ }catch(err){scanMsg.textContent='코드를 찾지 못했습니다. 바코드가 화면에 크고 반듯하게 나오도록 다시 찍어 주세요.'}
+ e.target.value=''};
+let reader=null;
+function stopCam(){try{reader&&reader.reset()}catch(e){}reader=null;cam.hidden=true}
+live.onclick=async()=>{try{await loadZX()}catch(e){scanMsg.textContent='스캔 모듈을 불러오지 못했습니다. 인터넷 연결을 확인하세요.';return}
+ cam.hidden=false;reader=new ZXing.BrowserMultiFormatReader();
+ try{await reader.decodeFromConstraints({video:{facingMode:'environment'}},vid,(r)=>{if(!r)return;const txt=r.getText();const m=txt.match(/\d{13}/);
+  if(navigator.vibrate)navigator.vibrate(100);stopCam();
+  data.push({c:true,d:new Date().toISOString().slice(0,10),to:'',no:m?m[0]:txt,amt:''});render();
+  scanMsg.textContent=m?`등기번호 ${m[0]} 추가됨. 수신처와 금액을 입력하세요.`:`읽은 내용: ${txt}`;document.getElementById('t'+(data.length-1)).focus()})}
+ catch(e){stopCam();scanMsg.textContent='카메라를 켤 수 없습니다. 브라우저의 카메라 권한을 허용해 주세요.'}};
+camClose.onclick=stopCam;
+</script>
+
+</body></html>
